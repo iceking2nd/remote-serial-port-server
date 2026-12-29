@@ -1,6 +1,9 @@
 package PortController
 
 import (
+	"errors"
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -8,9 +11,6 @@ import (
 	"github.com/iceking2nd/remote-serial-port-server/app/services"
 	"github.com/iceking2nd/remote-serial-port-server/global"
 	"github.com/sirupsen/logrus"
-	"go.bug.st/serial"
-	"net/http"
-	"strconv"
 )
 
 var upgrader = websocket.Upgrader{
@@ -30,58 +30,25 @@ func Open(c *gin.Context) {
 	defer conn.Close()
 
 	port := c.DefaultQuery("port", "")
-	baudrate, err := strconv.Atoi(c.DefaultQuery("baudrate", "9600"))
+	mode, err := services.ParseSerialMode(c.Request.URL.Query())
 	if err != nil {
-		models.NewResponse(models.RESPONSE_BAD_BUADRATE, err.Error(), nil).ResponseJson(http.StatusOK, c)
+		code := models.RESPONSE_BAD_BUADRATE
+		if errors.Is(err, services.ErrBadDataBits) {
+			code = models.RESPONSE_BAD_DATABITS
+		}
+		models.NewResponse(code, err.Error(), nil).ResponseJson(http.StatusOK, c)
 		return
 	}
-	databits, err := strconv.Atoi(c.DefaultQuery("databits", "8"))
-	if err != nil {
-		models.NewResponse(models.RESPONSE_BAD_DATABITS, err.Error(), nil).ResponseJson(http.StatusOK, c)
-		return
-	}
-	var parity serial.Parity
-	switch c.DefaultQuery("parity", "none") {
-	case "odd":
-		parity = serial.OddParity
-	case "even":
-		parity = serial.EvenParity
-	case "mark":
-		parity = serial.MarkParity
-	case "space":
-		parity = serial.SpaceParity
-	default:
-		parity = serial.NoParity
-	}
-	var stopbits serial.StopBits
-	switch c.DefaultQuery("stopbits", "1") {
-	case "1.5":
-		stopbits = serial.OnePointFiveStopBits
-	case "2":
-		stopbits = serial.TwoStopBits
-	default:
-		stopbits = serial.OneStopBit
-	}
-	rts := c.DefaultQuery("rts", "0") == "0"
-	dtr := c.DefaultQuery("dtr", "0") == "0"
 
 	log.WithFields(logrus.Fields{
 		"port":     port,
-		"baudrate": baudrate,
-		"databits": databits,
-		"parity":   parity,
-		"stopbits": stopbits,
-		"rts":      rts,
-		"dtr":      dtr,
+		"baudrate": mode.BaudRate,
+		"databits": mode.DataBits,
+		"parity":   mode.Parity,
+		"stopbits": mode.StopBits,
+		"rts":      mode.InitialStatusBits.RTS,
+		"dtr":      mode.InitialStatusBits.DTR,
 	}).Debug("open port with parameters")
-
-	mode := &serial.Mode{
-		BaudRate:          baudrate,
-		DataBits:          databits,
-		Parity:            parity,
-		StopBits:          stopbits,
-		InitialStatusBits: &serial.ModemOutputBits{rts, dtr},
-	}
 
 	subscriberID := uuid.New().String()
 	subscriber := &services.Subscriber{
@@ -113,8 +80,12 @@ func Open(c *gin.Context) {
 			log.WithError(err).Debugln("WebSocket read error")
 			break
 		}
-		_, err = session.Write(msg)
+		_, err = session.WriteTerminal(msg)
 		if err != nil {
+			if errors.Is(err, services.ErrTransferActive) {
+				log.Debug("serial port is busy with a file transfer, ignoring terminal input")
+				continue
+			}
 			log.WithError(err).Errorln("error writing to serial port")
 			break
 		}

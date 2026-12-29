@@ -25,12 +25,15 @@ type PortSession struct {
 	mu          sync.RWMutex
 	done        chan struct{}
 	once        sync.Once
+	writeMu     sync.Mutex
+	transfer    *transferRoute
 }
 
 // PortManager is a global singleton that manages all active serial port sessions.
 type PortManager struct {
-	sessions map[string]*PortSession
-	mu       sync.RWMutex
+	sessions   map[string]*PortSession
+	mu         sync.RWMutex
+	openSerial func(portName string, mode *serial.Mode) (serial.Port, error)
 }
 
 var defaultPortManager *PortManager
@@ -62,7 +65,11 @@ func (pm *PortManager) OpenPort(portName string, mode *serial.Mode, subscriber *
 		return session, nil
 	}
 
-	serialPort, err := serial.Open(portName, mode)
+	openFn := pm.openSerial
+	if openFn == nil {
+		openFn = serial.Open
+	}
+	serialPort, err := openFn(portName, mode)
 	if err != nil {
 		log.WithError(err).WithField("port", portName).Error("failed to open serial port")
 		return nil, fmt.Errorf("failed to open serial port %s: %w", portName, err)
@@ -158,6 +165,18 @@ func (ps *PortSession) readLoop() {
 
 		data := make([]byte, n)
 		copy(data, buf[:n])
+
+		ps.mu.RLock()
+		transfer := ps.transfer
+		ps.mu.RUnlock()
+		if transfer != nil {
+			select {
+			case transfer.chunks <- data:
+			case <-transfer.done:
+			case <-transfer.cancel:
+			}
+			continue
+		}
 		ps.broadcast(data)
 	}
 }
@@ -179,9 +198,13 @@ func (ps *PortSession) broadcast(data []byte) {
 
 // broadcastClose signals all subscribers that the serial port is closed.
 func (ps *PortSession) broadcastClose() {
-	ps.mu.RLock()
-	defer ps.mu.RUnlock()
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
 
+	if ps.transfer != nil {
+		ps.transfer.closeDone()
+		ps.transfer = nil
+	}
 	for _, sub := range ps.subscribers {
 		close(sub.Send)
 	}
@@ -189,5 +212,21 @@ func (ps *PortSession) broadcastClose() {
 
 // Write writes data to the serial port.
 func (ps *PortSession) Write(data []byte) (int, error) {
+	ps.writeMu.Lock()
+	defer ps.writeMu.Unlock()
+	return ps.Port.Write(data)
+}
+
+// WriteTerminal writes terminal input to the serial port unless a transfer is active.
+func (ps *PortSession) WriteTerminal(data []byte) (int, error) {
+	ps.writeMu.Lock()
+	defer ps.writeMu.Unlock()
+
+	ps.mu.RLock()
+	active := ps.transfer != nil
+	ps.mu.RUnlock()
+	if active {
+		return 0, ErrTransferActive
+	}
 	return ps.Port.Write(data)
 }

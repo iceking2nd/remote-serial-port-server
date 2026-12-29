@@ -5,6 +5,7 @@ A web-based serial port terminal server. Connect to local serial ports (e.g., `/
 ## Features
 
 - Browser-based serial port terminal — no client software needed
+- File transfer over serial using XMODEM, YMODEM and ZMODEM from the web UI
 - Multiple WebSocket clients can share a single serial port (pub/sub model)
 - Configurable serial port parameters: baud rate, data bits, parity, stop bits, RTS/DTR
 - Multi-language UI (English, 简体中文, 繁體中文, Deutsch, Français, Русский, Polski)
@@ -28,7 +29,7 @@ docker run -d --name rsps \
 
 ### Build from Source
 
-Prerequisites: Go 1.25+, Node.js (for frontend build)
+Prerequisites: Go 1.26+, Node.js (for frontend build)
 
 ```sh
 # Build frontend first
@@ -87,8 +88,25 @@ When multiple clients connect to the same serial port, they share a single `Port
 | GET | `/api/system/key` | None | Get the server-generated API key |
 | GET | `/api/port/` | API Key | List available serial ports |
 | GET | `/api/port/open` | API Key | Open WebSocket↔serial bridge |
+| POST | `/api/transfer/start` | API Key | Start a file transfer (`protocol`, `direction`; upload `files` when sending) |
+| GET | `/api/transfer/status` | API Key | Get transfer state, progress and files |
+| POST | `/api/transfer/cancel` | API Key | Cancel a running transfer |
+| GET | `/api/transfer/download` | API Key | Download a received file |
+| POST | `/api/transfer/close` | API Key | Release a transfer and remove received files |
 
 The API key is a UUID generated at startup and available via `/api/system/key`. It acts as a session token and changes on every server restart.
+
+## File Transfer
+
+Use the **File Transfer** panel in the sidebar to upload firmware or download files over the serial connection:
+
+- **Protocol**: XMODEM (CRC-16 by default), YMODEM (batch, 1K blocks) or ZMODEM (CRC-16/CRC-32, batch).
+- **Send to device**: the browser uploads one or more files and the server sends them to the device (for example to an XMODEM/YMODEM bootloader, or to a shell running `rz`).
+- **Receive from device**: the server receives files sent by the device (for example `sb`/`sz` on the device) and offers them as browser downloads.
+
+A transfer takes exclusive ownership of the serial port: terminal output is paused and terminal input is ignored while it runs. Other connected clients keep their WebSocket connection and resume receiving output when the transfer finishes.
+
+Start transfer parameters: `port`, `baudrate`, `databits`, `stopbits`, `parity`, `protocol` (`xmodem`|`ymodem`|`zmodem`), `direction` (`send`|`receive`), optional `xmodem_blocksize` (`128`|`1024`), `xmodem_checksum` (`1`|`0`).
 
 ## Development
 

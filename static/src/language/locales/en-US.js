@@ -36,13 +36,40 @@ export default {
         connect: "Connect",
         disconnect: "Disconnect",
       }
+    },
+    transfer: {
+      title: "File Transfer",
+      protocol: "Protocol",
+      direction: "Direction",
+      send: "Send to device",
+      receive: "Receive from device",
+      files: "Files",
+      noFiles: "No files selected",
+      start: "Start transfer",
+      cancel: "Cancel",
+      clear: "Clear",
+      receivedFiles: "Received files",
+      hint: "Send: browser → device; Receive: device → browser",
+      state: {
+        running: "Transferring",
+        completed: "Completed",
+        failed: "Failed",
+        cancelled: "Cancelled",
+      },
     }
   },
   message: {
     no_port: "Please select a port",
     websocket_disconnected: "WebSocket connection is disconnected. Please check the network or reconnect.",
     websocket_error: "WebSocket error occurred. Please check the network or reconnect.",
-    websocket_params_changed: "Form parameters have changed, WebSocket connection is disconnected."
+    websocket_params_changed: "Form parameters have changed, WebSocket connection is disconnected.",
+    transfer_no_files: "Please select files to send",
+    transfer_started: "File transfer started",
+    transfer_completed: "File transfer completed",
+    transfer_failed: "File transfer failed",
+    transfer_cancelled: "File transfer cancelled",
+    transfer_busy: "Serial port is busy with another transfer",
+    transfer_request_failed: "File transfer request failed"
   },
   log: {
     api_key_not_available: "API key is not available. Please enter the API key first.",

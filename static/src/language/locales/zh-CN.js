@@ -36,13 +36,40 @@ export default {
         connect: "连接",
         disconnect: "断开",
       }
+    },
+    transfer: {
+      title: "文件传输",
+      protocol: "协议",
+      direction: "方向",
+      send: "发送到设备",
+      receive: "从设备接收",
+      files: "文件",
+      noFiles: "未选择文件",
+      start: "开始传输",
+      cancel: "取消",
+      clear: "清除结果",
+      receivedFiles: "接收到的文件",
+      hint: "发送：浏览器 → 设备；接收：设备 → 浏览器",
+      state: {
+        running: "传输中",
+        completed: "已完成",
+        failed: "失败",
+        cancelled: "已取消",
+      },
     }
   },
   message: {
     no_port: "请选择端口",
     websocket_disconnected: "WebSocket连接已断开，请检查网络或重新连接。",
     websocket_error: "WebSocket发生错误，请检查网络或重新连接。",
-    websocket_params_changed: "表单参数已变更，WebSocket连接已断开。"
+    websocket_params_changed: "表单参数已变更，WebSocket连接已断开。",
+    transfer_no_files: "请选择要发送的文件",
+    transfer_started: "文件传输已启动",
+    transfer_completed: "文件传输已完成",
+    transfer_failed: "文件传输失败",
+    transfer_cancelled: "文件传输已取消",
+    transfer_busy: "串口正在传输中",
+    transfer_request_failed: "文件传输请求失败"
   },
   log: {
     api_key_not_available: "API密钥不存在，请先填写API密钥。", //API Key is not available. Please ensure fetchApiKey is called first.

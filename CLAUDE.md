@@ -58,6 +58,9 @@ Browser (xterm.js) → WebSocket /api/port/open?port=...&baudrate=... → Gorill
 - **`app/routers/setup.go`** — Registers three route groups: `/debug/*` (pprof), `/api/*` (core API), `/` (static SPA)
 - **`app/controllers/PortController/open.go`** — Core WebSocket↔serial bridge: upgrades HTTP to WebSocket, opens serial port with query params, spawns goroutine for serial→WebSocket, main loop for WebSocket→serial
 - **`app/controllers/PortController/list.go`** — Lists available serial ports via `serial.GetPortsList()`
+- **`app/controllers/TransferController/`** — File transfer REST API (start/status/cancel/download/close) backed by `app/services/transfer_manager.go`
+- **`app/services/protocol/`** — XMODEM/YMODEM implementations (CRC-16/checksum, 128/1K blocks, batch) and ZMODEM wrapper; tested over loopback streams
+- **`app/services/port_transfer.go`** — Adds exclusive transfer routing to `PortSession`; terminal input is rejected while a transfer owns the port
 - **`app/controllers/SystemController/key.go`** — Returns the server-generated API key (no auth required)
 - **`app/middlewares/key.go`** — Checks `X-API-Key` header or `?key=` query param against `global.APIKey`
 - **`global/vars.go`** — Package-level variables: `Version`, `BuildTime`, `GitCommit`, `Log`, `APIKey`

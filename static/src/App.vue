@@ -80,6 +80,109 @@
             <el-input-number :placeholder="$t('menu.theme.placeholders.fontSize')" v-model="fontSize" :min="10" :max="50" @change="updateTerminalStyle"></el-input-number>
           </el-form-item>
         </el-form>
+        <el-divider class="transfer-divider"></el-divider>
+        <el-form label-width="100px" class="config-form transfer-form">
+          <div class="transfer-title">{{ $t('menu.transfer.title') }}</div>
+          <el-form-item :label="$t('menu.transfer.protocol')">
+            <el-select v-model="transferForm.protocol" :disabled="transferRunning">
+              <el-option label="XMODEM" value="xmodem"></el-option>
+              <el-option label="YMODEM" value="ymodem"></el-option>
+              <el-option label="ZMODEM" value="zmodem"></el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="$t('menu.transfer.direction')">
+            <el-select v-model="transferForm.direction" :disabled="transferRunning">
+              <el-option :label="$t('menu.transfer.send')" value="send"></el-option>
+              <el-option :label="$t('menu.transfer.receive')" value="receive"></el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="transferForm.direction === 'send'" :label="$t('menu.transfer.files')">
+            <div class="transfer-file-picker">
+              <input
+                ref="transferFileInput"
+                class="transfer-file-input"
+                type="file"
+                :multiple="transferForm.protocol !== 'xmodem'"
+                :disabled="transferRunning"
+                @change="handleTransferFiles"
+              />
+              <div v-if="transferFiles.length" class="transfer-file-list">
+                <div
+                  v-for="(file, index) in transferFiles"
+                  :key="index"
+                  class="transfer-file-item"
+                  :title="file.name"
+                >
+                  {{ file.name }} ({{ formatBytes(file.size) }})
+                </div>
+              </div>
+            </div>
+          </el-form-item>
+          <div class="transfer-hint">{{ $t('menu.transfer.hint') }}</div>
+          <el-form-item label-width="0" class="transfer-buttons">
+            <el-button
+              type="primary"
+              :loading="transferStarting"
+              :disabled="transferRunning"
+              @click="startTransfer"
+            >
+              {{ $t('menu.transfer.start') }}
+            </el-button>
+            <el-button type="warning" :disabled="!transferRunning" @click="cancelTransfer">
+              {{ $t('menu.transfer.cancel') }}
+            </el-button>
+          </el-form-item>
+          <div v-if="transferStatus" class="transfer-status">
+            <div class="transfer-status-header">
+              <span>{{ $t(`menu.transfer.state.${transferStatus.state}`) }}</span>
+              <span v-if="transferStatus.current_file" class="transfer-current-file">
+                {{ transferStatus.current_file }}
+              </span>
+            </div>
+            <el-progress
+              :percentage="transferProgressPercent"
+              :indeterminate="transferProgressIndeterminate"
+              :status="transferProgressStatus"
+              :stroke-width="8"
+            ></el-progress>
+            <div class="transfer-bytes">
+              {{ formatBytes(transferStatus.bytes_done) }}
+              <template v-if="transferStatus.bytes_total > 0">
+                / {{ formatBytes(transferStatus.bytes_total) }}
+              </template>
+            </div>
+            <div v-if="transferStatus.error" class="transfer-error">{{ transferStatus.error }}</div>
+            <div
+              v-if="
+                transferStatus.state === 'completed' &&
+                transferStatus.direction === 'receive' &&
+                transferStatus.files &&
+                transferStatus.files.length
+              "
+              class="transfer-downloads"
+            >
+              <div class="transfer-download-title">{{ $t('menu.transfer.receivedFiles') }}</div>
+              <div
+                v-for="file in transferStatus.files"
+                :key="file.name"
+                class="transfer-download-item"
+                :title="file.name"
+              >
+                <a :href="transferDownloadUrl(file.name)" :download="file.name">
+                  {{ file.name }} ({{ formatBytes(file.size) }})
+                </a>
+              </div>
+            </div>
+            <el-button
+              v-if="transferStatus.state !== 'running'"
+              size="small"
+              class="transfer-clear"
+              @click="clearTransfer"
+            >
+              {{ $t('menu.transfer.clear') }}
+            </el-button>
+          </div>
+        </el-form>
       </el-aside>
       <el-main class="terminal-main" id="terminal-main">
         <div id="terminal" class="terminal" ref="terminal"></div>
@@ -89,13 +192,15 @@
 </template>
 
 <script>
-import { ref, nextTick, onMounted, onUnmounted, onBeforeUnmount } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted, onBeforeUnmount, watch } from 'vue'
 import axios from 'axios';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { ClipboardAddon } from '@xterm/addon-clipboard';
 import { ElMessage } from 'element-plus';
 import { useI18n } from 'vue-i18n'
+import { useTransfer } from '@/composables/useTransfer'
+import { formatBytes } from '@/utils/format'
 
 export default {
   setup() {
@@ -118,6 +223,34 @@ export default {
     const isConnected = ref(false);
     const fontFamily = ref('JetBrains Mono');
     const fontSize = ref(12);
+
+    const {
+      transferForm,
+      transferFiles,
+      transferStatus,
+      transferFileInput,
+      transferStarting,
+      transferRunning,
+      transferProgressPercent,
+      transferProgressIndeterminate,
+      transferProgressStatus,
+      handleTransferFiles,
+      startTransfer,
+      cancelTransfer,
+      clearTransfer,
+      transferDownloadUrl,
+      cleanupTransfer,
+    } = useTransfer({
+      baseUrl: import.meta.env.VITE_API_BASE_URL || '',
+      apiKey,
+      serialForm: form,
+    });
+
+    watch(transferRunning, (running) => {
+      if (term) {
+        term.options.disableStdin = running;
+      }
+    });
 
     const CONTROL_CHAR_MAP = {
       '\x7F': '\x08',  // DEL -> BS
@@ -227,6 +360,7 @@ export default {
 
     onBeforeUnmount(() => {
       window.removeEventListener('resize',fitAddon.fit);
+      cleanupTransfer();
       term.dispose();
     })
 
@@ -244,6 +378,21 @@ export default {
       fontFamily,
       fontSize,
       updateTerminalStyle,
+      transferForm,
+      transferFiles,
+      transferStatus,
+      transferFileInput,
+      transferStarting,
+      transferRunning,
+      transferProgressPercent,
+      transferProgressIndeterminate,
+      transferProgressStatus,
+      handleTransferFiles,
+      startTransfer,
+      cancelTransfer,
+      clearTransfer,
+      transferDownloadUrl,
+      formatBytes,
       t,
       locale
     };
@@ -306,5 +455,107 @@ export default {
 .terminal ::-webkit-scrollbar-thumb {
   background-color: darkgrey;
   border-radius: 6px;
+}
+
+.transfer-divider {
+  margin: 12px 0;
+}
+
+.transfer-title {
+  font-weight: 600;
+  margin-bottom: 10px;
+  color: #303133;
+}
+
+.transfer-form {
+  padding-bottom: 10px;
+}
+
+.transfer-file-picker {
+  width: 100%;
+}
+
+.transfer-file-input {
+  width: 100%;
+  font-size: 12px;
+}
+
+.transfer-file-list {
+  margin-top: 4px;
+  max-height: 80px;
+  overflow-y: auto;
+}
+
+.transfer-file-item,
+.transfer-download-item {
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transfer-hint {
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.4;
+  margin: 0 0 8px 0;
+}
+
+.transfer-buttons .el-form-item__content {
+  display: flex;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+.transfer-status {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.transfer-status-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.transfer-current-file {
+  color: #606266;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-bytes {
+  margin-top: 4px;
+  color: #606266;
+}
+
+.transfer-error {
+  margin-top: 4px;
+  color: #f56c6c;
+  word-break: break-word;
+}
+
+.transfer-downloads {
+  margin-top: 8px;
+}
+
+.transfer-download-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.transfer-download-item a {
+  color: #409eff;
+  text-decoration: underline;
+}
+
+.transfer-clear {
+  margin-top: 8px;
 }
 </style>
